@@ -14,11 +14,16 @@ const OUT = ROOT;
 
 import { SITE_URL, APP_URL, SIGNIN_URL, HOME, BRAND, SOCIAL, esc, page } from "../lib/site-shell.js";
 import { withBrand } from "./seo-content.mjs";
-import { riverPage, riverHubPage, RIVER_HUBS, GAUGE_SCRIPT, flyFishingHub, flyAppPage, nearMePage, NEAR_ME_SCRIPT, salmonHub, salmonSpotPage, townPage, steelheadRivers, steelheadPage, steelheadHub, LIVE_STATUS_SCRIPT, RUN_STATUS_SCRIPT, TOWNS, SALMON_SPOTS } from "./seo-pages.mjs";
+import { prefetchLive, riverPage, riverHubPage, RIVER_HUBS, GAUGE_SCRIPT, flyFishingHub, flyAppPage, nearMePage, NEAR_ME_SCRIPT, salmonHub, salmonSpotPage, townPage, steelheadRivers, steelheadPage, steelheadHub, LIVE_STATUS_SCRIPT, RUN_STATUS_SCRIPT, TOWNS, SALMON_SPOTS } from "./seo-pages.mjs";
 import { PHOTOS, creditRows, riverPhoto } from "./photos.mjs";
-import { licencePage, freeFishingPage, sportsmenShowPage, winterFishingPage, giftsPage, giftThanksPage, iceHubPage, iceLakePage, GIFT_SCRIPT, FREEZE_SCRIPT } from "./seasonal-pages.mjs";
+import { licencePage, freeFishingPage, sportsmenShowPage, winterFishingPage, giftsPage, giftThanksPage, iceHubPage, iceLakePage, GIFT_SCRIPT, FREEZE_SCRIPT, prefetchIce } from "./seasonal-pages.mjs";
 import { ICE_LAKES } from "../lib/ice-lakes.js";
 import { lastmodFor, readStore } from "./lastmod.mjs";
+
+// Today's season, conditions and run status, written into the pages (see
+// LIVE in seo-pages.mjs). Skipped with NO_LIVE=1, e.g. offline.
+await prefetchLive();
+await prefetchIce();
 
 // ---- pull the RIVERS array out of the app source (plain data, safe to eval) ----
 const src = fs.readFileSync(path.join(ROOT, "source-app.jsx"), "utf8");
@@ -567,7 +572,7 @@ fs.mkdirSync(path.join(OUT, "salmon-run"), { recursive: true });
   for (const sp of SALMON_SPOTS) {
     const dir = path.join(OUT, "salmon-run", sp.slug); fs.mkdirSync(dir, { recursive: true });
     const pg = salmonSpotPage(sp);
-    fs.writeFileSync(path.join(dir, "index.html"), page({ title: withBrand(pg.title), description: pg.description,
+    fs.writeFileSync(path.join(dir, "index.html"), page({ title: pg.noBrand ? pg.title : withBrand(pg.title), description: pg.description,
       canonical: `${SITE_URL}/salmon-run/${sp.slug}/`, body: pg.body, schema: pg.schema, stickyCta: pg.stickyCta, tail: LIVE_STATUS_SCRIPT + RUN_STATUS_SCRIPT,
       photo: sp.slug.includes("ganaraska") ? PHOTOS.ganaraska : sp.slug === "credit-river-mississauga" ? PHOTOS.credit : { ...PHOTOS.salmon, pos: "center 40%" }, ogImage: SITE_URL + PHOTOS.salmon.src }));
     urls.push(`${SITE_URL}/salmon-run/${sp.slug}/`);

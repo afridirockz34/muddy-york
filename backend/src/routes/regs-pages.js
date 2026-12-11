@@ -1,11 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { currentZones } from "../regs/sync.js";
+import { currentZones, regsYear } from "../regs/sync.js";
 import { REACH_REGS } from "../../../lib/regs-reaches.js";
 import { seasonWindows, inWindows, windowsLabel } from "../../../lib/regs-season.js";
 import { REGS_BASE, zoneUrl, textFragmentUrl, zoneCorpus } from "../../../lib/regs-parse.js";
 import { speciesSectionUrl } from "../../../lib/regs-status.js";
+import { zoneMeta } from "../../../lib/zone-waters.js";
 import { page, esc, SITE_URL, BRAND, APP_URL } from "../../../lib/site-shell.js";
 
 // Public, crawlable pages for each Fisheries Management Zone, rendered from the
@@ -110,14 +111,28 @@ ${faqs.map((f) => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></de
 </article></div></section>`;
   return page({
     title: `Zone ${z} Fishing Regulations, Ontario (FMZ ${z})`,
-    description: `Official FMZ ${z} fishing seasons, limits, exceptions and sanctuaries, with which species are open today. Checked against ontario.ca twice a day.`,
+    // Names the zone's best-known waters, from its own regulations entries.
+    description: zoneMeta(z, p),
     canonical: `${SITE_URL}/regulations/zone-${z}/`, body, extraHead: CSS,
-    schema: { "@context": "https://schema.org", "@type": "Article", headline: `Zone ${z} fishing regulations (FMZ ${z})`, dateModified: new Date(changedAt).toISOString(),
+    schema: [{ "@context": "https://schema.org", "@type": "Article", headline: `Zone ${z} fishing regulations (FMZ ${z})`, dateModified: new Date(changedAt).toISOString(),
       mainEntityOfPage: `${SITE_URL}/regulations/zone-${z}/`, publisher: { "@type": "Organization", name: BRAND, url: SITE_URL } },
+      crumbs([["Regulations", "/regulations/"], [`Zone ${z}`, `/regulations/zone-${z}/`]])],
   });
 }
 
-function indexPage(zones, checkedAt, changedAt = checkedAt) {
+// BreadcrumbList for the regulations pages: Home › Regulations › Zone n.
+const crumbs = (trail) => ({ "@context": "https://schema.org", "@type": "BreadcrumbList",
+  itemListElement: [["Home", "/fishing/"], ...trail].map(([name, href], i) => ({ "@type": "ListItem", position: i + 1, name, item: SITE_URL + href })) });
+
+// Which summary is in force, as ontario.ca shows it. No year is stated unless
+// the sync read one from ontario.ca, and no date is promised for the next.
+function yearSection(y) {
+  if (!y) return "";
+  return `<section class="regs-year"><h2>Which regulations are in force</h2>
+<p>The <b>${y.year} Ontario Fishing Regulations Summary</b> is the one in force, according to ontario.ca as of ${esc(fmtDate(y.checkedAt))}.</p>
+<p>The ministry hasn't published a ${y.year + 1} summary yet. When it does, every zone page here will carry it.</p></section>`;
+}
+function indexPage(zones, checkedAt, changedAt = checkedAt, year = null) {
   const featured = [16, 17, 20, 13, 14, 19, 15];
   const card = (z) => { const n = riversInZone(z).length; return `<a href="/regulations/zone-${z}/">Zone ${z}<span>${n ? `${n} river guide${n > 1 ? "s" : ""}` : "Seasons and limits"}</span></a>`; };
   const body = `
@@ -125,6 +140,7 @@ function indexPage(zones, checkedAt, changedAt = checkedAt) {
 <section class="section" style="padding-top:14px;"><div class="wrap"><article class="prose">
 <h1>Ontario fishing regulations by zone</h1>
 <p class="meta">Every Fisheries Management Zone, from the official Ontario Fishing Regulations Summary on ontario.ca. ${inForce(changedAt, checkedAt)}</p>
+${yearSection(year)}
 <p>Ontario sets fishing seasons and limits by Fisheries Management Zone (FMZ). Each zone has zone-wide rules, then exceptions for particular species and waters, and fish sanctuaries where no fishing is allowed at certain times. Pick your zone to see what's open today.</p>
 <h2>Southern Ontario zones</h2>
 <p>Most Southern Ontario river fishing is in Zone 16 (inland waters from Lake Huron and Georgian Bay to Lake Erie and the western GTA) and Zone 17 (east of Toronto, including Durham Region and Port Hope). Lake Ontario and the Niagara River below the falls are in Zone 20; Lake Huron is Zone 13 and Georgian Bay is Zone 14.</p>
@@ -142,6 +158,9 @@ ${cta("Season status for every stretch", `${BRAND} checks the official summary t
     title: "Ontario Fishing Regulations by Zone (FMZ 1-20)",
     description: "Season dates, limits and sanctuaries for every Ontario fishing zone, FMZ 1 to 20, from the official regulations summary, checked twice a day for changes.",
     canonical: `${SITE_URL}/regulations/`, body, extraHead: CSS,
+    // Same shape as the zone pages, dated by the last real change to the rules.
+    schema: [{ "@context": "https://schema.org", "@type": "Article", headline: "Ontario fishing regulations by zone", dateModified: new Date(changedAt).toISOString(),
+      mainEntityOfPage: `${SITE_URL}/regulations/`, publisher: { "@type": "Organization", name: BRAND, url: SITE_URL } }, crumbs([["Regulations", "/regulations/"]])],
   });
 }
 
@@ -155,7 +174,7 @@ export default async function regsPagesRoutes(app) {
   };
   const index = async (req, reply) => { const { zones, rows, checked } = await load();
     const changed = rows.length ? new Date(Math.max(...rows.map((r) => +new Date(r.fetchedAt)))) : checked;
-    return send(reply, indexPage(zones, checked, changed)); };
+    return send(reply, indexPage(zones, checked, changed, await regsYear())); };
   app.get("/regulations", noLimit, index);
   app.get("/regulations/", noLimit, index);
   const zone = async (req, reply) => {

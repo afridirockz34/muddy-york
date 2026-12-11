@@ -46,14 +46,80 @@ export const faqSchema = (faqs) => ({ "@context": "https://schema.org", "@type":
 const riverCard = (x, note) => `<a class="river-link" href="${riverHref(x)}"><b>${esc(x.river)}</b><span>${esc(note || x.section)}</span></a>`;
 // Live "open today?" chip: filled in the browser from the backend's twice-daily
 // official sync, so the static page never shows a stale season.
-export const liveStatus = (r) => `<div class="live-status" data-reach="${esc(r.id)}" data-sp="${esc((r.species || []).join(","))}">
-  <span class="st check">Checking today's season…</span> <span class="ls-note">Official Ontario regulations, checked twice a day</span></div>`;
+// ── Live data written into the HTML at build time ──
+// The season, today's conditions and the run status are fetched from the
+// backend when the site is built and written into each page with the data's
+// own date, so a crawler reads something true; the browser refreshes them on
+// load. Wrapped in <!--live--> markers so they don't count as a content change
+// for the sitemap's lastmod (marketing/lastmod.mjs).
+export const LIVE = { run: {}, reach: {}, regs: {}, gauge: {} };
+const BK = process.env.LIVE_BACKEND || "https://muddyyorkfishing.ca/bk";
+async function getJSON(path, tries = 2) {
+  for (let k = 0; k < tries; k++) {
+    try {
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 40000);
+      const r = await fetch(BK + path, { signal: ctl.signal }); clearTimeout(t);
+      if (r.ok) return await r.json();
+    } catch { /* retry */ }
+  }
+  return null;
+}
+export async function prefetchLive() {
+  if (process.env.NO_LIVE) return;
+  const run = await getJSON("/api/run-status");
+  for (const x of (run && run.spots) || []) LIVE.run[x.spot] = x;
+  const ids = RIVERS.map((r) => r.id);
+  for (let i = 0; i < ids.length; i += 6) {
+    const d = await getJSON(`/api/reach-status?ids=${ids.slice(i, i + 6).join(",")}`);
+    for (const x of (d && d.reaches) || []) LIVE.reach[x.id] = x;
+  }
+  await Promise.all([...new Set(Object.values(GAUGES))].map(async (st) => {
+    const d = await getJSON(`/api/gauge/${st}`);
+    if (d && d.gauge && d.gauge.observedAt) LIVE.gauge[st] = d.gauge;
+  }));
+  const keys = new Set();
+  for (const r of RIVERS) { keys.add(`${r.id}|${(r.species || []).join(",")}`); keys.add(`${r.id}|STL`); }
+  await Promise.all([...keys].map(async (k) => {
+    const [id, sp] = k.split("|");
+    const d = await getJSON(`/api/regs/status?id=${encodeURIComponent(id)}&sp=${encodeURIComponent(sp)}`);
+    if (d) LIVE.regs[k] = { ...d, at: new Date().toISOString() };
+  }));
+}
+const TZ = { timeZone: "America/Toronto" };
+const liveDay = (iso, year = true) => new Date(iso).toLocaleDateString("en-CA", { month: "long", day: "numeric", ...(year ? { year: "numeric" } : {}), ...TZ });
+const liveWhen = (iso) => `${liveDay(iso, false)}, ${new Date(iso).toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit", ...TZ }).replace(/\.$/, "")}`;
+const live = (html) => `<!--live-->${html}<!--/live-->`;
+
+const SEASON_LABEL = { open: "In season", closed: "Closed", varies: "Varies by stretch", some: "Some species open" };
+export const liveStatus = (r, { sp = (r.species || []).join(","), note = "Official Ontario regulations, checked twice a day" } = {}) => {
+  const d = LIVE.regs[`${r.id}|${sp}`];
+  const cls = d ? (d.state === "open" ? "open" : d.state === "closed" ? "closed" : "check") : "check";
+  const label = d ? `${SEASON_LABEL[d.state] || "Check the regulations"} as of ${liveDay(d.at, false)}` : "Season status is in the app";
+  const n = d && d.stretches && d.stretches.length > 1 ? d.stretches.map((x) => `${x.label}: ${x.stateLabel}`).join(" · ") : note;
+  return `<div class="live-status" data-reach="${esc(r.id)}" data-sp="${esc(sp)}">
+  ${live(`<span class="st ${cls}">${esc(label)}</span> <span class="ls-note">${esc(n)}</span>`)}</div>`;
+};
 // "Right now" on a river or salmon-run page, under the H1: today's score for
 // this river (members see every river and spot in the app), the estimated
 // water and flow, and when it was worked out. Filled in the browser from
 // /api/reach-status, and the page's Article schema gets the same date as
 // dateModified. A closed stretch shows conditions without a score.
-export const nowBlock = (ids, find) => `<div class="now-block" data-now="${esc(ids.join(","))}" data-find="${esc(find)}"><p class="now-line">Checking today's conditions…</p></div>
+const FLOW_TXT = { "Low / clear": "low and clear", Normal: "normal", "High / stained": "high and stained", "Blown out": "blown out" };
+function nowStatic(ids, find) {
+  const rows = ids.map((id) => LIVE.reach[id]).filter(Boolean);
+  const app = `<a href="/?join&find=${encodeURIComponent(find)}">`;
+  if (!rows.length) return `<p class="now-line">Conditions for this river are worked out each morning from live weather. ${app}See them in the app →</a></p>`;
+  const many = rows.length > 1, latest = rows.map((x) => x.updatedAt).sort().pop();
+  const lines = rows.map((x) => {
+    const head = many ? `<b>${esc(x.section)}</b>: ` : `<b>On ${esc(liveDay(x.updatedAt, false))}:</b> `;
+    const c = `water about ${x.waterC}°C, flow ${FLOW_TXT[x.flow] || esc(String(x.flow).toLowerCase())}${x.rain48mm != null ? `, ${x.rain48mm} mm of rain in 48 hours` : ""}`;
+    const cond = c.charAt(0).toUpperCase() + c.slice(1);
+    if (x.score == null) return `<p class="now-line">${head}${x.season === "closed" ? "closed to fishing under the Ontario regulations. " : ""}${cond}.</p>`;
+    return `<p class="now-line">${head}<span class="now-score">${x.score}/100</span>, ${esc(x.label.toLowerCase())}. ${cond}.</p>`;
+  });
+  return lines.join("") + `<p class="now-foot">Updated ${esc(liveWhen(latest))}. Water and flow are estimated from live weather. ${app}Scores for every river near you in the app →</a></p>`;
+}
+export const nowBlock = (ids, find) => `<div class="now-block" data-now="${esc(ids.join(","))}" data-find="${esc(find)}">${live(nowStatic(ids, find))}</div>
 <script>(function(){var el=document.currentScript.previousElementSibling,ids=el.getAttribute("data-now"),find=el.getAttribute("data-find");
 var esc=function(x){return String(x).replace(/[<>&"]/g,function(c){return{"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;"}[c];});};
 var flowTxt={"Low / clear":"low and clear","Normal":"normal","High / stained":"high and stained","Blown out":"blown out"};
@@ -68,7 +134,7 @@ fetch("/bk/api/reach-status?ids="+encodeURIComponent(ids)).then(function(r){retu
   el.innerHTML=lines.join("")+'<p class="now-foot">Updated '+esc(when(latest)).replace(/\\.$/,"")+'. Water and flow are estimated from live weather. <a href="/?join&find='+encodeURIComponent(find)+'">Scores for every river near you in the app →</a></p>';
   try{document.querySelectorAll('script[type="application/ld+json"]').forEach(function(s){var j=JSON.parse(s.textContent),list=Array.isArray(j)?j:[j],hit=false;
     list.forEach(function(o){if(o&&o["@type"]==="Article"){o.dateModified=latest;hit=true;}});if(hit)s.textContent=JSON.stringify(j);});}catch(e){}
-}).catch(function(){el.innerHTML='<p class="now-line">Today’s conditions aren’t available right now. <a href="/?join&find='+encodeURIComponent(find)+'">See them in the app →</a></p>';});})();</script>`;
+}).catch(function(){ /* keep the reading written into the page */ });})();</script>`;
 
 export const LIVE_STATUS_SCRIPT = `<script>
 (function(){document.querySelectorAll(".live-status").forEach(function(el){
@@ -85,8 +151,24 @@ export const LIVE_STATUS_SCRIPT = `<script>
 // Weekly run status for a salmon spot, filled in the browser from the run
 // tracker (an admin note plus members' sightings). The static text is what
 // shows if the tracker can't be reached.
+const RUN_LABEL = { none: "No fish seen", staging: "Fish staging at the mouth", moving: "Fish moving upstream", stacked: "Fish stacked below barriers", spawning: "Fish spawning", spent: "Run winding down" };
+const RUN_SEASON = "The run usually starts in late August and is mostly over by mid October";
+// Same wording as RUN_STATUS_SCRIPT, from the data's own dates. With no data,
+// the seasonal sentence, which is always true.
+export function runText(d) {
+  if (!d) return `${RUN_SEASON}.`;
+  const bits = [];
+  if (d.note) bits.push(`${d.note} (updated ${liveDay(d.noteUpdatedAt)})`);
+  if (d.state && d.reports7) bits.push(`${RUN_LABEL[d.state]}: ${d.reports7} member sighting${d.reports7 > 1 ? "s" : ""} in the last 7 days, the latest on ${liveDay(d.lastReportAt)}`);
+  if (!bits.length) {
+    const at = d.checkedAt || new Date().toISOString(), m = new Date(at).getMonth();
+    bits.push(`No sightings reported in the 7 days to ${liveDay(at)}`);
+    if (m < 7 || m > 9) bits.push(RUN_SEASON);
+  }
+  return bits.join(". ") + ".";
+}
 export const runStatus = (s) => `<div class="run-status" data-spot="${esc(s.slug)}">
-  <b>Run status</b> <span class="rs-text">Checking the latest sightings…</span>
+  <b>Run status</b> <span class="rs-text">${live(esc(runText(LIVE.run[s.slug])))}</span>
   <a class="rs-cta" href="${APP_URL}">Members see daily sightings</a></div>`;
 // Every status line carries a real date: the note's or the last sighting's,
 // else when the server checked. No "this week" without sightings behind it.
@@ -103,7 +185,7 @@ document.querySelectorAll(".run-status").forEach(function(el){
       bits.push("No sightings reported in the 7 days to "+day(d.checkedAt||Date.now()));
       if(m<7||m>9) bits.push("The run usually starts in late August and is mostly over by mid October"); }
     t.textContent=bits.join(". ")+".";
-  }).catch(function(){ t.textContent="Sightings aren’t available right now."; });
+  }).catch(function(){ /* keep the status written into the page */ });
 });})();
 </script>`;
 
@@ -157,7 +239,7 @@ ${st.entries.length ? `<p class="src">Official wording: ${st.entries.map((e) => 
   ${nowBlock([r.id], r.river)}
   <div class="meta">${esc(r.section)} · ${esc(region)}${zone ? ` · <a href="/regulations/zone-${zone}/">FMZ ${zone}</a>` : ""}</div>
   ${liveStatus(r)}
-  ${salmon ? `<p class="run-link">Coming for the salmon run? <a href="/salmon-run/${salmon.slug}/">${esc(salmon.title.replace("{Y}", seasonYear()))}</a>, with this week's run status.</p>` : ""}
+  ${salmon ? `<p class="run-link">Coming for the salmon run? <a href="/salmon-run/${salmon.slug}/">${esc(salmon.title.replace(" {Y}", "").replace("{Y}", ""))}</a>, with this week's run status.</p>` : ""}
   <p><b>${esc(seo.hook)}</b></p>
   <p>${esc(r.note)}</p>
   <div class="cta-row"><a class="btn primary" href="${APP_URL}">See today's ${esc(r.river)} conditions</a><span>7 days free, then $5.00/mo yearly</span></div>
@@ -329,10 +411,10 @@ export function clampDesc(full, short) {
 }
 
 // ── salmon run hub and spot pages ──
-export function seasonYear(d = new Date()) { return d.getMonth() >= 10 ? d.getFullYear() + 1 : d.getFullYear(); }
+// No year is generated into visible copy (titles, headings, meta). A year
+// appears only where real data backs it, such as a dated reading.
 
 export function salmonHub() {
-  const Y = seasonYear();
   const faqs = [
     { q: "When is the salmon run in Ontario?", a: "Chinook salmon start entering Lake Ontario, Lake Huron and Georgian Bay tributaries in late August, peak through September and finish in October. Coho run a little later, into October and November. Exact timing shifts each year with rain and water temperature." },
     { q: "Are the salmon running right now?", a: `In September and early October, almost certainly in the rivers listed on this page; by November the Chinook run is over. A cool, rainy week brings the biggest pushes. ${BRAND} tracks each river's conditions daily.` },
@@ -344,7 +426,7 @@ export function salmonHub() {
   const body = `
 <div class="wrap"><div class="crumbs"><a href="${HOME}">Home</a> › Salmon run</div></div>
 <section class="section" style="padding-top:14px;"><div class="wrap"><article class="prose">
-  <h1>Ontario salmon run ${Y}: where and when to see it</h1>
+  <h1>Ontario salmon run: where and when to see it</h1>
   <p><b>Every fall, Chinook salmon swim out of the Great Lakes and up Southern Ontario's rivers to spawn, leaping fish ladders and weirs on the way.</b> The run starts in late August, peaks in September and is over by early November.</p>
   <p>Below are the best-known places to watch near Toronto and around Lake Ontario and Georgian Bay, with what's legal to fish at each, straight from the official Ontario regulations.</p>
   <div class="cta-row"><a class="btn primary" href="${APP_URL}">See which rivers are running</a><span>7 days free</span></div>
@@ -371,13 +453,12 @@ export function salmonHub() {
   <p style="margin-top:18px;"><a href="/guides/salmon-run-ontario/">How to fish the salmon run →</a> · <a href="/regulations/">Ontario fishing regulations by zone →</a> · <a href="/fishing-spots/toronto/">Fishing spots in Toronto →</a></p>
 </article></div></section>`;
   return {
-    title: `Salmon Run Ontario ${Y}: Where & When to See It`, description: `When the Ontario salmon run peaks, the best places to watch near Toronto, Port Hope and Bowmanville, and where it's legal to fish. Updated for ${Y}.`,
+    title: "Salmon Run Ontario: Where & When to See It", description: `When the Ontario salmon run peaks, the best places to watch near Toronto, Port Hope and Bowmanville, and where it's legal to fish.`,
     body, stickyCta: "See which rivers are running", schema: [faqSchema(faqs)],
   };
 }
 
 export function salmonSpotPage(s) {
-  const Y = seasonYear();
   const r = RIVERS.find((x) => x.id === s.river);
   const town = townOf(s.town);
   const others = SALMON_SPOTS.filter((x) => x !== s);
@@ -390,7 +471,7 @@ export function salmonSpotPage(s) {
   const body = `
 <div class="wrap"><div class="crumbs"><a href="${HOME}">Home</a> › <a href="/salmon-run/">Salmon run</a> › ${esc(s.place)}</div></div>
 <section class="section" style="padding-top:14px;"><div class="wrap"><article class="prose">
-  <h1>${esc(s.h1)} ${Y}</h1>
+  <h1>${esc(s.h1)}</h1>
   ${runStatus(s)}
   ${r ? nowBlock([r.id], r.river) : ""}
   ${r ? liveStatus(r) : ""}
@@ -400,6 +481,8 @@ export function salmonSpotPage(s) {
 
   <h2>Where to watch the salmon run in ${esc(s.place)}</h2>
   <p>${esc(s.watch)} Stay on public paths, watch from the bank, and keep off the spawning gravel.</p>
+  ${s.landmark ? `<h2>${esc(s.landmark.h2)}</h2>
+  <p>${esc(s.landmark.text)}</p>` : ""}
 
   <h2>What you'll see</h2>
   <p>Most of the big fish are Chinook salmon: heavy, dark fish that turn bronze and develop a hooked jaw as they near spawning. Coho are smaller and often brighter, and silver steelhead and brown trout follow the salmon in to feed on eggs. Fish rest in the deeper pools between pushes, then charge the falls and fish ladders in bursts.</p>
@@ -445,9 +528,9 @@ export function salmonSpotPage(s) {
   <p><a href="/salmon-run/">Ontario salmon run guide →</a>${town ? ` · <a href="/fishing-spots/${town.slug}/">Fishing spots in ${esc(town.name)} →</a>` : ""}${r ? ` · <a href="/regulations/zone-${REACH_REGS[r.id].zone}/">Zone ${REACH_REGS[r.id].zone} regulations →</a>` : ""}</p>
 </article></div></section>`;
   return {
-    title: s.title.replace(" {Y}", "").replace("{Y}", ""),
-    description: s.desc || clampDesc(`Is the ${s.place.split(",")[0]} salmon run on? This week's run status, when it peaks in ${Y}, where to watch and where it's legal to fish.`, `${s.place} salmon run ${Y}: this week's status, where to watch and where it's legal to fish.`),
-    body, stickyCta: "Check today's conditions", schema: [faqSchema(faqs), { "@context": "https://schema.org", "@type": "Article", headline: `${s.h1} ${Y}`,
+    title: s.title.replace(" {Y}", "").replace("{Y}", ""), noBrand: !!s.noBrand,
+    description: s.desc || clampDesc(`Is the ${s.place.split(",")[0]} salmon run on? This week's run status, when it peaks, where to watch and where it's legal to fish.`, `${s.place} salmon run: this week's status, where to watch and where it's legal to fish.`),
+    body, stickyCta: "Check today's conditions", schema: [faqSchema(faqs), { "@context": "https://schema.org", "@type": "Article", headline: s.h1,
       mainEntityOfPage: `${SITE_URL}/salmon-run/${s.slug}/`, publisher: { "@type": "Organization", name: BRAND, url: SITE_URL } }],
   };
 }
@@ -537,7 +620,6 @@ export function stlCalendar(sections) {
   return rows;
 }
 export function steelheadPage(g) {
-  const Y = seasonYear();
   const first = g.sections[0];
   const seo = RIVER_SEO[first.id] || {};
   const rows = stlCalendar(g.sections);
@@ -560,7 +642,7 @@ export function steelheadPage(g) {
 <section class="section" style="padding-top:14px;"><div class="wrap"><article class="prose">
   <h1>${esc(g.river)} steelhead fishing</h1>
   <div class="meta">${esc(first.region)}${zone ? ` · <a href="/regulations/zone-${zone}/">FMZ ${zone}</a>` : ""}</div>
-  ${g.sections.map((r) => `<div class="live-status" data-reach="${esc(r.id)}" data-sp="STL"><span class="st check">Checking today's steelhead season…</span> <span class="ls-note">${esc(r.section)}</span></div>`).join("")}
+  ${g.sections.map((r) => liveStatus(r, { sp: "STL", note: r.section })).join("")}
   <p><b>The ${esc(g.river)} gets ${lake} steelhead in fall and again in spring.</b> ${esc(seo.hook || first.note || "")}</p>
   <p>Below: when the fish are in, exactly which stretches are open in fall, winter and spring, and how to fish them.</p>
   <div class="cta-row"><a class="btn primary" href="${APP_URL}">See today's ${esc(g.river)} conditions</a><span>7 days free</span></div>
@@ -597,18 +679,17 @@ export function steelheadPage(g) {
   <h2>Frequently asked</h2>
   ${faqHtml(faqs)}
 
-  <p style="margin-top:18px;">${g.sections.map((r) => `<a href="${riverHref(r)}">${esc(r.river)}: ${esc(r.section)} guide</a>`).join(" · ")}${salmon ? ` · <a href="/salmon-run/${salmon.slug}/">${esc(salmon.place)} salmon run</a>` : ""} · <a href="/guides/steelhead-fishing-ontario/">Steelhead fishing in Ontario</a> · <a href="/steelhead/">All steelhead rivers</a></p>
+  <p style="margin-top:18px;">${g.sections.map((r) => `<a href="${riverHref(r)}">${esc(r.river)}: ${esc(r.section)} guide</a>`).join(" · ")}${salmon ? ` · <a href="/salmon-run/${salmon.slug}/">${esc(salmon.place)} salmon run</a>` : ""} · <a href="/guides/steelhead-fishing-ontario/">Steelhead fishing in Ontario</a> · <a href="/guides/winter-fishing-near-toronto/">Winter fishing near Toronto</a> · <a href="/steelhead/">All steelhead rivers</a></p>
   ${cta(`Fish the ${esc(g.river)} on the right day`, `Live conditions, the official season for your stretch and today's fly, for 30+ rivers and hundreds of spots Ontario-wide.`)}
 </article></div></section>`;
   const title = [`${g.river} Steelhead: When They Run & What's Open`, `${g.river} Steelhead Fishing & Seasons`, `${g.river} Steelhead`].find((t) => t.length <= 60);
   return {
     title, body, stickyCta: "See today's conditions", winterOpen: winterOpen.length > 0, lake,
-    description: clampDesc(`When steelhead run in the ${g.river}, which stretches are open in fall, winter and spring under Ontario's rules, and how to fish them. Updated for ${Y}.`, `${g.river} steelhead: run timing, open stretches and tactics.`),
+    description: clampDesc(`When steelhead run in the ${g.river}, which stretches are open in fall, winter and spring under Ontario's rules, and how to fish them.`, `${g.river} steelhead: run timing, open stretches and tactics.`),
     schema: [faqSchema(faqs)],
   };
 }
 export function steelheadHub() {
-  const Y = seasonYear();
   const list = steelheadRivers().map((g) => ({ g, p: steelheadPage(g) }));
   const faqs = [
     { q: "When is steelhead season in Ontario?", a: "Steelhead run Ontario's Great Lakes tributaries in fall (October to December) and spring (March and April). Some lower stretches are open all year; most other water opens on the fourth Saturday in April." },
@@ -618,7 +699,7 @@ export function steelheadHub() {
   const body = `
 <div class="wrap"><div class="crumbs"><a href="${HOME}">Home</a> › Steelhead</div></div>
 <section class="section" style="padding-top:14px;"><div class="wrap"><article class="prose">
-  <h1>Ontario steelhead rivers ${Y}</h1>
+  <h1>Ontario steelhead rivers</h1>
   <p><b>Steelhead are Great Lakes rainbow trout that run up Ontario's rivers in fall and spring.</b> Each river below has its run timing and an official, stretch-by-stretch calendar of what's open in fall, winter and spring.</p>
   <div class="cta-row"><a class="btn primary" href="${APP_URL}">See which rivers are prime today</a><span>7 days free</span></div>
   <h2>Rivers with water open all winter</h2>
@@ -651,10 +732,14 @@ export const mainHref = (r) => (hubFor(r) ? `/rivers/${hubFor(r).slug}/` : river
 // river, filled in the browser. Each stretch names its gauge by hand: the
 // nearest gauge is often on a different creek, which would mislead.
 export const GAUGES = block("const GAUGE_STATIONS = {");
-export const gaugeBox = (r, label = "") => GAUGES[r.id] ? `<div class="gauge" data-station="${GAUGES[r.id]}">
-  ${label ? `<p class="g-label"><b>${esc(label)}</b></p>` : ""}<div class="g-row"><div><b class="g-val" data-k="flow">…</b><span>Flow (m³/s)</span></div><div><b class="g-val" data-k="trend">…</b><span>Last 24 hours</span></div><div><b class="g-val" data-k="level">…</b><span>Water level (m)</span></div></div>
-  <p class="g-note">Loading the latest reading from the Water Survey of Canada…</p></div>`
-  : `<p>There's no federal flow gauge on this stretch of the ${esc(r.river)}. ${BRAND} estimates its conditions each morning from live weather and recent rain.</p>`;
+const TREND = { rising: "Rising", falling: "Dropping", steady: "Steady" };
+const WSC = (st) => `<a href="https://wateroffice.ec.gc.ca/report/real_time_e.html?stn=${st}" rel="noopener">Water Survey of Canada</a>`;
+export const gaugeBox = (r, label = "") => { const st = GAUGES[r.id], g = st && LIVE.gauge[st];
+  const v = (k, x) => `<b class="g-val" data-k="${k}">${live(x)}</b>`;
+  return st ? `<div class="gauge" data-station="${st}">
+  ${label ? `<p class="g-label"><b>${esc(label)}</b></p>` : ""}<div class="g-row"><div>${v("flow", g && g.discharge != null ? (+g.discharge).toFixed(1) : "n/a")}<span>Flow (m³/s)</span></div><div>${v("trend", g ? TREND[g.trend] || "n/a" : "n/a")}<span>Last 24 hours</span></div><div>${v("level", g && g.level != null ? (+g.level).toFixed(2) : "n/a")}<span>Water level (m)</span></div></div>
+  <p class="g-note">${live(g ? `Gauge: ${esc(g.name)}, read ${esc(liveWhen(g.observedAt))}. Real-time provisional data from the ${WSC(st)}.` : `See the latest reading on the ${WSC(st)}.`)}</p></div>`
+  : `<p>There's no federal flow gauge on this stretch of the ${esc(r.river)}. ${BRAND} estimates its conditions each morning from live weather and recent rain.</p>`; }
 export const GAUGE_SCRIPT = `<script>
 (function(){document.querySelectorAll(".gauge").forEach(function(el){
   var note=el.querySelector(".g-note"),set=function(k,v){var x=el.querySelector('[data-k="'+k+'"]');if(x)x.textContent=v;};
@@ -663,10 +748,11 @@ export const GAUGE_SCRIPT = `<script>
     var g=d&&d.gauge; if(!g) throw 0;
     set("flow",g.discharge!=null?(+g.discharge).toFixed(1):"n/a"); set("level",g.level!=null?(+g.level).toFixed(2):"n/a");
     set("trend",g.trend==="rising"?"Rising":g.trend==="falling"?"Dropping":g.trend==="steady"?"Steady":"n/a");
-    var mins=Math.max(0,Math.round((Date.now()-new Date(g.observedAt).getTime())/60000)),ago=mins<90?mins+" minutes ago":Math.round(mins/60)+" hours ago";
+    var at=new Date(g.observedAt),when=at.toLocaleDateString("en-CA",{month:"long",day:"numeric",timeZone:"America/Toronto"})+", "+at.toLocaleTimeString("en-CA",{hour:"numeric",minute:"2-digit",timeZone:"America/Toronto"});
+    var mins=Math.max(0,Math.round((Date.now()-at.getTime())/60000)),ago=when+" ("+(mins<90?mins+" minutes ago":Math.round(mins/60)+" hours ago")+")";
     var tip=g.trend==="rising"?"Rising water brings fresh fish in but can be high and dirty.":g.trend==="falling"?"Dropping, clearing water after a rise is often the best fishing.":"";
     note.innerHTML="Gauge: "+g.name.replace(/[<>&]/g,"")+", read "+ago+". "+tip+" Real-time provisional data from the <a href=\\"https://wateroffice.ec.gc.ca/report/real_time_e.html?stn="+st+"\\" rel=\\"noopener\\">Water Survey of Canada</a>.";
-  }).catch(function(){ note.innerHTML="The gauge didn't answer just now. See it on the <a href=\\"https://wateroffice.ec.gc.ca/report/real_time_e.html?stn="+st+"\\" rel=\\"noopener\\">Water Survey of Canada</a>, or get today's read in the app."; });
+  }).catch(function(){ /* keep the reading written into the page */ });
 });})();
 </script>`;
 

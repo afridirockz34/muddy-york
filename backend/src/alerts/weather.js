@@ -3,8 +3,12 @@ export async function fetchWeather(lat, lon) {
   const u = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
     `&current=wind_speed_10m,pressure_msl,cloud_cover&daily=temperature_2m_max,temperature_2m_min,precipitation_sum` +
     `&past_days=5&forecast_days=1&timezone=America%2FToronto`;
-  const r = await fetch(u); if (!r.ok) throw new Error("wx");
-  const d = await r.json();
+  // A slow weather service shouldn't hang the request: 8 s per try, one retry.
+  let d = null;
+  for (let k = 0; k < 2 && !d; k++) {
+    try { const r = await fetch(u, { signal: AbortSignal.timeout(8000) }); if (r.ok) d = await r.json(); } catch { /* retry */ }
+  }
+  if (!d) throw new Error("wx");
   const dm = d.daily, n = dm.time.length;
   let sum = 0, c = 0;
   for (let i = Math.max(0, n - 3); i < n; i++) { sum += (dm.temperature_2m_max[i] + dm.temperature_2m_min[i]) / 2; c++; }

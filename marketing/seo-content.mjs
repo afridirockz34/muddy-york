@@ -13,7 +13,7 @@ export const RIVER_SEO = {
   "grand-lower": { kw: "Grand River fishing", title: "Grand River Fishing: Caledonia to Dunnville Steelhead",
     towns: ["Caledonia", "Dunnville", "Brantford"], access: ["Caledonia dam", "Byng Island Conservation Area (Dunnville)"],
     hook: "Lake Erie steelhead and lake-run browns from Caledonia to Dunnville, open to December 31 below Paris." },
-  "credit-lower": { kw: "Credit River salmon run", title: "Credit River Fishing in Mississauga: Erindale & Port Credit",
+  "credit-lower": { kw: "Credit River salmon run", title: "Credit River Water Level & Fishing: Erindale, Port Credit",
     towns: ["Mississauga", "Port Credit", "Streetsville"], access: ["Erindale Park", "Port Credit harbour"],
     hook: "Chinook and steelhead in Mississauga. Open all year below Highway 403; Highway 403 to Britannia Rd closes August 15." },
   "credit-mid": { kw: "Credit River fishing", title: "Credit River Fishing: Norval & Glen Williams Trout",
@@ -145,11 +145,13 @@ export const TOWNS = [
 // Where to watch the fall salmon run. `river` is the app's river id, whose
 // official regulations are shown on the page.
 export const SALMON_SPOTS = [
-  { slug: "port-hope-ganaraska-river", river: "ganaraska", town: "port-hope", place: "Port Hope", title: "Port Hope Salmon Run: Is It Running Right Now?", desc: "This week's run status for the Ganaraska in Port Hope, the Corbett Dam fish ladder, when the run peaks, and the sanctuary and closures on the lower river.",
+  { slug: "port-hope-ganaraska-river", river: "ganaraska", town: "port-hope", place: "Port Hope", title: "Port Hope Salmon Run: Is It Running Right Now?", noBrand: true,
+    landmark: {"h2": "The Corbett's Dam fish ladder", "text": "The fish ladder at Corbett's Dam (also written Corbetts Dam) is on the Ganaraska River in Port Hope, where Chinook salmon leap the falls and climb the fishway. Fish are in the river from late August, with the most from mid September to mid October, often a day or two after rain."}, desc: "This week's run status for the Ganaraska in Port Hope, the Corbett Dam fish ladder, when the run peaks, and the sanctuary and closures on the lower river.",
     h1: "Port Hope salmon run and fish ladder",
     watch: "The best-known viewing spot is the fish ladder at Corbett Dam on the Ganaraska River in Port Hope, where Chinook salmon leap the falls and climb the fishway. Bring patience: fish move in waves, often after rain.",
     rules: "The Ganaraska has three different sets of rules in Port Hope. From Highway 401 down to the Jocelyn Street bridge it's a fish sanctuary closed all year. From the Jocelyn Street bridge to the CNR tracks, no fishing is allowed from September 1 to October 14. Below the CNR tracks to Lake Ontario it's open all year for trout and salmon." },
-  { slug: "humber-river-old-mill-toronto", river: "humber-lower", town: "toronto", place: "Old Mill, Toronto", title: "Old Mill Salmon Run, Toronto: Where to Watch & Timing", desc: "This week's run status on the Humber at Old Mill, where salmon jump the weirs by Étienne Brûlé Park, when the run peaks and where it's legal to fish.",
+  { slug: "humber-river-old-mill-toronto", river: "humber-lower", town: "toronto", place: "Old Mill, Toronto", title: "Old Mill Salmon Run, Toronto: Where to Watch & Timing",
+    landmark: {"h2": "The Old Mill weirs and Étienne Brûlé Park", "text": "At Old Mill, salmon jump the weirs on the Humber River beside Étienne Brûlé Park, an easy walk from Old Mill subway station. Fish are in the river from late August, with the most from mid September to mid October."}, desc: "This week's run status on the Humber at Old Mill, where salmon jump the weirs by Étienne Brûlé Park, when the run peaks and where it's legal to fish.",
     h1: "Humber River salmon run at Old Mill",
     watch: "In Toronto, the classic place to watch is the Humber River at Old Mill and Étienne Brûlé Park, where salmon jump the weirs on their way upstream. It's an easy walk from Old Mill subway station.",
     rules: "The Humber is open all year for Atlantic salmon, brown trout, Pacific salmon and rainbow trout from Eglinton Avenue down to Lake Ontario. Atlantic salmon must be released." },

@@ -132,6 +132,20 @@ describe("zone regulation pages", () => {
     expect(z.body).toContain('href="/rivers/credit-river-lower-mouth-to-streetsville/"');
     expect((await app.inject({ method: "GET", url: "/regulations/zone-99/" })).statusCode).toBe(302);
   });
+  it("says which summary is in force, from ontario.ca, with Article and breadcrumb data", async () => {
+    let r = await app.inject({ method: "GET", url: "/regulations/" });
+    expect(r.body).not.toContain("Which regulations are in force"); // no year read yet: no year stated
+    await prisma.setting.upsert({ where: { key: "regsYear" }, create: { key: "regsYear", value: { year: 2026, checkedAt: "2026-12-11T15:00:00Z", since: "2026-01-01T00:00:00Z" } }, update: { value: { year: 2026, checkedAt: "2026-12-11T15:00:00Z", since: "2026-01-01T00:00:00Z" } } });
+    r = await app.inject({ method: "GET", url: "/regulations/" });
+    expect(r.body).toContain("The <b>2026 Ontario Fishing Regulations Summary</b> is the one in force, according to ontario.ca as of December 11, 2026.");
+    expect(r.body).toContain("The ministry hasn't published a 2027 summary yet.");
+    expect(r.body).toContain('"@type":"Article"');
+    expect(r.body).toContain('"@type":"BreadcrumbList"');
+    expect(r.body).toContain('"dateModified"');
+    const z = await app.inject({ method: "GET", url: "/regulations/zone-16/" });
+    expect(z.body).toContain('"@type":"BreadcrumbList"');
+    expect(z.body).toMatch(/<meta name="description" content="FMZ 16 seasons, limits and sanctuaries for the Grand River/);
+  });
   it("lists every zone in its own sitemap, dated by when the official content changed", async () => {
     await prisma.regsZone.update({ where: { zone: 16 }, data: { fetchedAt: new Date("2026-03-01T12:00:00Z"), checkedAt: new Date() } });
     const r = await app.inject({ method: "GET", url: "/regs-sitemap.xml" });

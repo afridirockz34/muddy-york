@@ -87,8 +87,8 @@ export function licencePage() {
   <h2>Frequently asked</h2>
   ${faqHtml(faqs)}
   <p style="margin-top:18px;"><a href="/regulations/">Fishing regulations by zone</a> · <a href="/guides/ontario-trout-opener/">Trout opener 2027</a> · <a href="/steelhead/">Steelhead rivers</a> · <a href="/rivers/">River guides</a></p>`);
-  return { title: "Ontario Fishing Licence 2027: Cost & Who Needs One",
-    description: "Ontario fishing licence fees, the Outdoors Card, sport vs conservation licences, who fishes free, and how to buy. From ontario.ca, updated for 2027.",
+  return { title: "Ontario Fishing Licence: Cost & Who Needs One",
+    description: "Ontario fishing licence fees, the Outdoors Card, sport vs conservation licences, who fishes free, and how to buy. From ontario.ca, as of October 13, 2026.",
     body, schema: [faqSchema(faqs)] };
 }
 
@@ -133,7 +133,7 @@ export function freeFishingPage() {
   <h2>Frequently asked</h2>
   ${faqHtml(faqs)}
   <p style="margin-top:18px;"><a href="/guides/ontario-fishing-licence/">Ontario fishing licence guide</a> · <a href="/steelhead/">Steelhead rivers</a> · <a href="/ice-fishing/">Ice fishing</a> · <a href="/regulations/">Regulations by zone</a></p>`);
-  return { title: "Free Fishing Weekend Ontario 2027: Dates & Rules",
+  return { title: "Free Fishing Weekend Ontario: Dates & Rules",
     description: "Ontario's free fishing periods for Canadian residents, the Family Day weekend in February, the rules that still apply, and where to fish near Toronto.",
     body, schema: [faqSchema(faqs)] };
 }
@@ -280,6 +280,33 @@ export function iceLakeData(l) {
   });
   return { rec, species, zone, bundle, rows, maxDepth: l.araName ? null : rec.MAXIMUM_DEPTH, meanDepth: l.araName ? null : rec.MEAN_DEPTH };
 }
+// This winter's freeze progress for each lake, worked out when the site is
+// built (same method and wording as FREEZE_SCRIPT, which refreshes it in the
+// browser). Weather, never a statement about the ice. Skipped with NO_LIVE=1.
+export const ICE_LIVE = { at: null, lakes: {} };
+const freezeStage = (fdd) => fdd < 100 ? "Not cold enough yet for ice fishing to be likely" : fdd < 250 ? "Ice building: wait for operators and local reports" : "Established cold: ice is common by now, but never uniform";
+export function freezeOf(d) {
+  const t = d.daily.temperature_2m_mean.slice(0, -1).filter((x) => x != null);
+  let start = 0, warm = 0;
+  t.forEach((v, i) => { if (v > 2) { warm++; if (warm >= 5) start = i + 1; } else warm = 0; });
+  let fdd = 0; for (let i = start; i < t.length; i++) if (t[i] < 0) fdd += -t[i];
+  const lows = d.daily.temperature_2m_min.slice(-8, -1);
+  return { fdd: Math.round(fdd), avgLow: Math.round(lows.reduce((a, b) => a + b, 0) / lows.length) };
+}
+export async function prefetchIce() {
+  if (process.env.NO_LIVE) return;
+  for (const l of ICE_LAKES) {
+    try {
+      const u = `https://api.open-meteo.com/v1/forecast?latitude=${l.lat}&longitude=${l.lon}&daily=temperature_2m_mean,temperature_2m_min&past_days=92&forecast_days=1&timezone=America%2FToronto`;
+      const r = await fetch(u, { signal: AbortSignal.timeout(20000) });
+      if (r.ok) ICE_LIVE.lakes[l.id] = freezeOf(await r.json());
+    } catch { /* leave this lake out */ }
+  }
+  if (Object.keys(ICE_LIVE.lakes).length) ICE_LIVE.at = new Date().toISOString();
+}
+const freezeText = (f) => `<b>${f.fdd} freezing degree-days</b> this winter (last 90 days). Average overnight low this past week: ${f.avgLow}°C. ${freezeStage(f.fdd)}.`;
+const iceDay = (iso) => new Date(iso).toLocaleDateString("en-CA", { month: "long", day: "numeric", year: "numeric", timeZone: "America/Toronto" });
+
 export const FREEZE_SCRIPT = `<script>
 (function(){ document.querySelectorAll(".freeze").forEach(function(el){
   var u="https://api.open-meteo.com/v1/forecast?latitude="+el.dataset.lat+"&longitude="+el.dataset.lon+"&daily=temperature_2m_mean,temperature_2m_min&past_days=92&forecast_days=1&timezone=America%2FToronto";
@@ -339,6 +366,30 @@ export function iceLakePage(l) {
     description: clampDesc(`Ice fishing ${l.name}: species from Ontario's lake records, what's open in winter under the official rules, and how cold this winter has been. Safety first.`, `Ice fishing ${l.name}: species, winter seasons and freeze progress.`),
     body, schema: [faqSchema(faqs)] };
 }
+// Freeze progress for the five lakes, furthest along first, dated.
+function freezeSection() {
+  const rows = ICE_LAKES.map((l) => ({ l, f: ICE_LIVE.lakes[l.id] })).filter((x) => x.f).sort((a, b) => b.f.fdd - a.f.fdd);
+  if (!rows.length) return `<h2>Freeze progress by lake</h2>
+  <p>Each lake guide shows this winter's freezing degree-days, worked out from live weather.</p>`;
+  const top = rows[0];
+  return `<h2>Freeze progress by lake</h2>
+  <p><!--live-->As of ${esc(iceDay(ICE_LIVE.at))}, ${esc(top.l.name)} is furthest along, with ${top.f.fdd} freezing degree-days this winter.<!--/live--> Freezing degree-days add up how cold the winter has been. They are weather, not an ice report.</p>
+  <ul>${rows.map(({ l, f }) => `<li><a href="${l.page}"><b>${esc(l.name)}</b></a> (Zone ${ZONE_OF[l.id]}): <span class="freeze" data-lat="${l.lat}" data-lon="${l.lon}"><span class="fz-text"><!--live-->${freezeText(f)}<!--/live--></span></span></li>`).join("")}</ul>
+  <p class="src">From Open-Meteo weather for each lake, worked out on ${esc(iceDay(ICE_LIVE.at))} and refreshed when you open this page.</p>`;
+}
+// What's open from mid-January on each zone's lakes, from the official rules
+// (the same per-lake tables the lake guides use), with each zone's rules page.
+function zoneSeasons() {
+  const byZone = new Map();
+  for (const l of ICE_LAKES) { const z = ZONE_OF[l.id]; if (!byZone.has(z)) byZone.set(z, []); byZone.get(z).push(l); }
+  const items = [...byZone.entries()].sort((a, b) => a[0] - b[0]).map(([z, lakes]) => {
+    const open = [...new Set(lakes.flatMap((l) => iceLakeData(l).rows.filter((r) => r.states[0] === "open").map((r) => r.name)))];
+    return `<li><b><a href="/regulations/zone-${z}/">Zone ${z}</a></b> (${lakes.map((l) => `<a href="${l.page}">${esc(l.name)}</a>`).join(", ")}): ${open.length ? `open from ${esc(ICE_DATES[0][0].toLowerCase())}: ${esc(open.join(", ").toLowerCase())}` : "check the lake guide for what's open"}.</li>`;
+  });
+  return `<h2>Winter seasons by zone</h2>
+  <ul>${items.join("")}</ul>
+  <p class="src">From the Ontario Fishing Regulations Summary, including each lake's own exceptions. Each zone's page has its full rules.</p>`;
+}
 export function iceHubPage() {
   const faqs = [
     { q: "Where is the best ice fishing near Toronto?", a: "Lake Simcoe is the best known, about an hour north, with perch, crappie, pike, lake trout and whitefish. Lake Scugog and Rice Lake are closer to the east for perch, crappie and pike, and the Bay of Quinte is known for winter walleye." },
@@ -351,6 +402,8 @@ export function iceHubPage() {
   <div class="callout" style="text-align:left;border-color:var(--brick)"><h3 style="text-align:left;color:var(--brick)">We never rate the ice</h3><p style="color:var(--text)">We don't rate ice safety and never will. Check the ice yourself as you go, ask hut operators and locals, and follow ${ext(OFFICIAL.redcross, "Canadian Red Cross")} and ${ext(OFFICIAL.lifesaving, "Lifesaving Society")} guidance.</p></div>
   <h2>Lake guides</h2>
   <div class="rivers-grid">${cards}</div>
+  ${freezeSection()}
+  ${zoneSeasons()}
   <h2>Winter seasons at a glance</h2>
   <ul>
     <li><b>Yellow perch and crappie</b> are open all year in Zones 16, 17 and 20.</li>
@@ -362,5 +415,5 @@ export function iceHubPage() {
   <h2>Frequently asked</h2>
   ${faqHtml(faqs)}
   <p style="margin-top:18px;"><a href="/guides/winter-fishing-near-toronto/">Winter fishing near Toronto</a> · <a href="/guides/ontario-fishing-licence/">Fishing licence</a> · <a href="/guides/free-fishing-weekend-ontario/">Free fishing weekend</a> · <a href="/regulations/">Regulations by zone</a></p>`);
-  return { title: "Ice Fishing Ontario 2027: Lakes, Seasons & Safety", description: "Ice fishing near Toronto: Lake Simcoe, Scugog, Rice Lake, Bay of Quinte and Nipissing, with official winter seasons, species and this winter's freeze progress.", body, schema: [faqSchema(faqs)] };
+  return { title: "Ice Fishing Ontario: Lakes, Seasons & Safety", description: "Ice fishing near Toronto: Lake Simcoe, Scugog, Rice Lake, Bay of Quinte and Nipissing, with official winter seasons, species and this winter's freeze progress.", body, schema: [faqSchema(faqs)] };
 }

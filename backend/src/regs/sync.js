@@ -5,7 +5,7 @@ import path from "node:path";
 import { prisma } from "../db.js";
 import { config } from "../config.js";
 import { sendMail } from "../alerts/mailer.js";
-import { parseZonePage, zoneUrl } from "../../../lib/regs-parse.js";
+import { parseZonePage, zoneUrl, REGS_BASE } from "../../../lib/regs-parse.js";
 import { resolveReach } from "../../../lib/regs-status.js";
 import { REACH_REGS } from "../../../lib/regs-reaches.js";
 
@@ -66,9 +66,35 @@ export function unmatchedMappings(zones) {
 // checkedAt; changed pages are stored and logged; a page that fails to load or
 // parse keeps its last good copy and records the error. Emails the admin when
 // anything changes, breaks, or a mapping stops matching.
+// Which year's summary ontario.ca is showing, read from the summary's main
+// page ("2026 updates for anglers", the "mnr-2026-fishing-regulations-summary"
+// PDF). Null when the page can't be read or says neither.
+export function summaryYear(html) {
+  const t = String(html || "");
+  const m = t.match(/\b(20\d\d) updates for anglers\b/i) || t.match(/mnr-(20\d\d)-fishing-regulations-summary/i);
+  return m ? Number(m[1]) : null;
+}
+export async function regsYear() {
+  const row = await prisma.setting.findUnique({ where: { key: "regsYear" } }).catch(() => null);
+  return row && row.value && row.value.year ? row.value : null;
+}
+async function checkYear(fetchImpl, now, report) {
+  try {
+    const res = await fetchImpl(REGS_BASE, { headers: { "User-Agent": UA, Accept: "text/html" } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const year = summaryYear(await res.text());
+    if (!year) throw new Error("no summary year on the page");
+    const prev = await regsYear();
+    const value = { year, checkedAt: now.toISOString(), since: prev && prev.year === year ? prev.since : now.toISOString() };
+    await prisma.setting.upsert({ where: { key: "regsYear" }, create: { key: "regsYear", value }, update: { value } });
+    if (prev && prev.year !== year) report.yearChanged = { from: prev.year, to: year };
+  } catch (e) { report.yearError = String(e && e.message || e).slice(0, 200); }
+}
+
 export async function syncAll({ fetchImpl = fetch, notify = true, pauseMs = 400, log = () => {} } = {}) {
   const now = new Date();
-  const report = { checked: 0, changed: [], failed: [], unmatched: [] };
+  const report = { checked: 0, changed: [], failed: [], unmatched: [], yearChanged: null, yearError: null };
+  await checkYear(fetchImpl, now, report);
   const existing = Object.fromEntries((await prisma.regsZone.findMany()).map((r) => [r.zone, r]));
   for (const zone of ZONES) {
     const url = zoneUrl(zone);
@@ -102,13 +128,14 @@ export async function syncAll({ fetchImpl = fetch, notify = true, pauseMs = 400,
   // the set differs from the last alert (not twice a day forever).
   const key = JSON.stringify([report.failed.map((f) => f.zone), report.unmatched.map((u) => u.id + u.stretch)]);
   const fresh = (report.failed.length || report.unmatched.length) && key !== lastAlertKey;
-  if (notify && (report.changed.length || fresh)) { await emailReport(report).catch(() => {}); lastAlertKey = key; }
+  if (notify && (report.changed.length || fresh || report.yearChanged)) { await emailReport(report).catch(() => {}); lastAlertKey = key; }
   return report;
 }
 
 async function emailReport(r) {
   if (!config.resend.adminEmail) return;
   const lines = [];
+  if (r.yearChanged) lines.push(`ontario.ca now shows the ${r.yearChanged.to} Fishing Regulations Summary (was ${r.yearChanged.from}). /regulations/ says so already; tell the strategy session.`, "");
   if (r.changed.length) {
     lines.push(`Ontario changed ${r.changed.length} zone page(s). The app now uses the new official text.`, "");
     for (const c of r.changed) {
@@ -128,7 +155,7 @@ async function emailReport(r) {
     lines.push("Couldn't check these zones (the app keeps the last good copy):");
     r.failed.forEach((f) => lines.push(`  • Zone ${f.zone}: ${f.error}`));
   }
-  const subject = r.changed.length ? `Ontario fishing regs changed (${r.changed.map((c) => "Zone " + c.zone).join(", ")})`
+  const subject = r.yearChanged ? `The ${r.yearChanged.to} Ontario fishing regulations summary is out` : r.changed.length ? `Ontario fishing regs changed (${r.changed.map((c) => "Zone " + c.zone).join(", ")})`
     : r.unmatched.length ? "Regs check: river sections need review" : "Regs check: some zones couldn't be read";
   await sendMail({ to: config.resend.adminEmail, subject: `[Muddy York] ${subject}`, text: lines.join("\n"), plain: true });
 }
