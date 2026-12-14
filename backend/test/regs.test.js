@@ -134,11 +134,17 @@ describe("zone regulation pages", () => {
   });
   it("says which summary is in force, from ontario.ca, with Article and breadcrumb data", async () => {
     let r = await app.inject({ method: "GET", url: "/regulations/" });
-    expect(r.body).not.toContain("Which regulations are in force"); // no year read yet: no year stated
+    expect(r.body).not.toContain("Which regulations summary is current"); // no year read yet: no year stated
     await prisma.setting.upsert({ where: { key: "regsYear" }, create: { key: "regsYear", value: { year: 2026, checkedAt: "2026-12-11T15:00:00Z", since: "2026-01-01T00:00:00Z" } }, update: { value: { year: 2026, checkedAt: "2026-12-11T15:00:00Z", since: "2026-01-01T00:00:00Z" } } });
     r = await app.inject({ method: "GET", url: "/regulations/" });
-    expect(r.body).toContain("The <b>2026 Ontario Fishing Regulations Summary</b> is the one in force, according to ontario.ca as of December 11, 2026.");
+    expect(r.body).toContain("The current summary on ontario.ca is the <b>2026 Ontario Fishing Regulations Summary</b>, as of December 11, 2026.");
     expect(r.body).toContain("The ministry hasn't published a 2027 summary yet.");
+    // Published but not yet effective: never "in force" before ontario.ca's date.
+    const v = { year: 2099, effective: "2099-01-01", checkedAt: "2026-12-14T15:00:00Z", since: "2026-12-14T15:00:00Z" };
+    await prisma.setting.update({ where: { key: "regsYear" }, data: { value: v } });
+    r = await app.inject({ method: "GET", url: "/regulations/" });
+    expect(r.body).toContain("Ontario has published the <b>2099 Ontario Fishing Regulations Summary</b>. It takes effect on January 1, 2099");
+    expect(r.body).not.toContain("in force");
     expect(r.body).toContain('"@type":"Article"');
     expect(r.body).toContain('"@type":"BreadcrumbList"');
     expect(r.body).toContain('"dateModified"');

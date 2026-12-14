@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { summaryYear } from "../src/regs/sync.js";
+import { summaryYear, summaryEffective } from "../src/regs/sync.js";
 import { runText } from "../../marketing/seo-pages.mjs";
 
 describe("regulations year in force", () => {
@@ -7,6 +7,8 @@ describe("regulations year in force", () => {
     expect(summaryYear('<h2>2026 updates for anglers</h2>')).toBe(2026);
     expect(summaryYear('<a href="/files/mnr-2027-fishing-regulations-summary-en.pdf">')).toBe(2027);
     expect(summaryYear("<p>Fishing regulations</p>")).toBe(null);
+    expect(summaryEffective("limits for each fishing zone. Effective January 1, 2027. <a")).toBe("2027-01-01");
+    expect(summaryEffective("<p>no date</p>")).toBe(null);
   });
 });
 

@@ -69,6 +69,14 @@ export function unmatchedMappings(zones) {
 // Which year's summary ontario.ca is showing, read from the summary's main
 // page ("2026 updates for anglers", the "mnr-2026-fishing-regulations-summary"
 // PDF). Null when the page can't be read or says neither.
+// The date the summary takes effect, as ontario.ca states it ("Effective
+// January 1, 2027"), as YYYY-MM-DD. Null when the page doesn't say.
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+export function summaryEffective(html) {
+  const m = String(html || "").match(/Effective\s+([A-Z][a-z]+)\s+(\d{1,2}),\s+(20\d\d)/);
+  const mo = m ? MONTHS.indexOf(m[1].toLowerCase()) : -1;
+  return mo < 0 ? null : `${m[3]}-${String(mo + 1).padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+}
 export function summaryYear(html) {
   const t = String(html || "");
   const m = t.match(/\b(20\d\d) updates for anglers\b/i) || t.match(/mnr-(20\d\d)-fishing-regulations-summary/i);
@@ -82,10 +90,11 @@ async function checkYear(fetchImpl, now, report) {
   try {
     const res = await fetchImpl(REGS_BASE, { headers: { "User-Agent": UA, Accept: "text/html" } });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const year = summaryYear(await res.text());
+    const html = await res.text();
+    const year = summaryYear(html);
     if (!year) throw new Error("no summary year on the page");
     const prev = await regsYear();
-    const value = { year, checkedAt: now.toISOString(), since: prev && prev.year === year ? prev.since : now.toISOString() };
+    const value = { year, effective: summaryEffective(html), checkedAt: now.toISOString(), since: prev && prev.year === year ? prev.since : now.toISOString() };
     await prisma.setting.upsert({ where: { key: "regsYear" }, create: { key: "regsYear", value }, update: { value } });
     if (prev && prev.year !== year) report.yearChanged = { from: prev.year, to: year };
   } catch (e) { report.yearError = String(e && e.message || e).slice(0, 200); }

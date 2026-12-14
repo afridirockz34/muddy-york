@@ -126,10 +126,18 @@ const crumbs = (trail) => ({ "@context": "https://schema.org", "@type": "Breadcr
 
 // Which summary is in force, as ontario.ca shows it. No year is stated unless
 // the sync read one from ontario.ca, and no date is promised for the next.
-function yearSection(y) {
+// "In force" only once ontario.ca's stated effective date has passed.
+function yearSection(y, now = new Date()) {
   if (!y) return "";
-  return `<section class="regs-year"><h2>Which regulations are in force</h2>
-<p>The <b>${y.year} Ontario Fishing Regulations Summary</b> is the one in force, according to ontario.ca as of ${esc(fmtDate(y.checkedAt))}.</p>
+  const eff = y.effective ? new Date(`${y.effective}T00:00:00-05:00`) : null;
+  const effTxt = eff ? fmtDate(eff) : null;
+  const first = eff && eff > now
+    ? `<p>Ontario has published the <b>${y.year} Ontario Fishing Regulations Summary</b>. It takes effect on ${esc(effTxt)}, according to ontario.ca as of ${esc(fmtDate(y.checkedAt))}. ontario.ca updated its zone pages on ${esc(fmtDate(y.since))}, and the zone pages here follow them.</p>`
+    : eff
+      ? `<p>The <b>${y.year} Ontario Fishing Regulations Summary</b> has been in force since ${esc(effTxt)}, according to ontario.ca as of ${esc(fmtDate(y.checkedAt))}.</p>`
+      : `<p>The current summary on ontario.ca is the <b>${y.year} Ontario Fishing Regulations Summary</b>, as of ${esc(fmtDate(y.checkedAt))}.</p>`;
+  return `<section class="regs-year"><h2>Which regulations summary is current</h2>
+${first}
 <p>The ministry hasn't published a ${y.year + 1} summary yet. When it does, every zone page here will carry it.</p></section>`;
 }
 function indexPage(zones, checkedAt, changedAt = checkedAt, year = null) {
