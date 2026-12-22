@@ -4,6 +4,7 @@ import { getStripe } from "../billing/stripe.js";
 import { getCurrentUser } from "../auth/current-user.js";
 import { emailProblem } from "../../../lib/email-validate.js";
 import { clientIdFromCookie } from "../analytics/ga4.js";
+import { activePromo, promoCode } from "../billing/promo.js";
 
 const TERMS_URL = "https://muddyyorkfishing.ca/terms/#refunds";
 
@@ -24,7 +25,11 @@ async function ensureCustomer(user) {
 
 export default async function billingRoutes(app) {
   // Public: the frontend needs the publishable key to mount embedded checkout.
-  app.get("/billing/config", async () => ({ publishableKey: config.stripe.publishableKey }));
+  // Also the current deal, if its promotion code is live in Stripe.
+  app.get("/billing/config", async () => {
+    const p = await activePromo();
+    return { publishableKey: config.stripe.publishableKey, promo: p ? { code: p.code, percentOff: p.percentOff, expiresAt: p.expiresAt } : null };
+  });
 
   // Safe diagnostics: reveals only the MODE of each Stripe setting (test/live/
   // unset) and whether ids are present — never the secret values. Used to catch
@@ -52,6 +57,9 @@ export default async function billingRoutes(app) {
       priceInfo(config.stripe.priceAnnual),
     ]);
     const priceOk = (p) => p.set && p.exists && p.active && p.mode === secret;
+    // "once" can be used up by the $0 trial invoice, before the first charge.
+    const deal = await activePromo();
+    const promo = deal ? { ...deal, survivesTrial: deal.duration !== "once" } : { code: promoCode(), live: false };
     return {
       publishable,
       secret,
@@ -59,6 +67,7 @@ export default async function billingRoutes(app) {
       webhookSecretSet: !!config.stripe.webhookSecret,
       priceMonthly,
       priceAnnual,
+      promo,
       // The single field to check: true only when both prices exist, are active,
       // and are in the SAME mode as the secret key. false ⇒ that's the problem.
       pricesReady: priceOk(priceMonthly) && priceOk(priceAnnual),
@@ -91,7 +100,9 @@ export default async function billingRoutes(app) {
         // New trials are 7 days. Trials already running keep the end date
         // Stripe set when they started.
         subscription_data: { trial_period_days: 7 },
-        allow_promotion_codes: true, // show the "Add promotion code" field at checkout
+        // The "Add promotion code" field, on the yearly plan only. Stripe limits
+        // a coupon by product, not price, so the plan rule is enforced here.
+        allow_promotion_codes: plan === "annual",
         return_url: `${config.frontendOrigin}/?checkout=complete`,
         // Express acceptance of the Terms (including refunds) with Stripe's tick
         // box next to the Start trial button. Needs a Terms of service URL in

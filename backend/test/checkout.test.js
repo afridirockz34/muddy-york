@@ -3,15 +3,18 @@ import { prisma } from "../src/db.js";
 import { resetDb } from "./helpers/db.js";
 
 const sessionCreate = vi.hoisted(() => vi.fn());
+const promoList = vi.hoisted(() => vi.fn());
 vi.mock("../src/billing/stripe.js", () => ({
   getStripe: () => ({
     customers: { create: vi.fn().mockResolvedValue({ id: "cus_test" }) },
     checkout: { sessions: { create: sessionCreate } },
+    promotionCodes: { list: promoList },
     billingPortal: { sessions: { create: vi.fn().mockResolvedValue({ url: "https://portal.stripe.test/xyz" }) } },
   }),
 }));
 
 const { buildApp } = await import("../src/app.js");
+const { resetPromoCache } = await import("../src/billing/promo.js");
 const app = buildApp();
 const cookieName = process.env.SESSION_COOKIE_NAME || "my_session";
 
@@ -25,6 +28,7 @@ describe("billing routes", () => {
     await resetDb();
     sessionCreate.mockReset();
     sessionCreate.mockResolvedValue({ client_secret: "cs_test_embedded_abc" });
+    promoList.mockReset(); promoList.mockResolvedValue({ data: [] }); resetPromoCache();
   });
   afterAll(() => prisma.$disconnect());
 
@@ -64,6 +68,23 @@ describe("billing routes", () => {
     const res = await app.inject({ method: "GET", url: "/billing/config" });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toHaveProperty("publishableKey");
+  });
+  it("takes promotion codes on the yearly plan only", async () => {
+    const token = await signup("p@b.com");
+    for (const plan of ["annual", "monthly"]) await app.inject({ method: "POST", url: "/billing/checkout", cookies: { [cookieName]: token }, payload: { plan } });
+    expect(sessionCreate.mock.calls.map((c) => c[0].allow_promotion_codes)).toEqual([true, false]);
+  });
+  it("shows the deal only while its code is live in Stripe", async () => {
+    const promo = async () => (await app.inject({ method: "GET", url: "/billing/config" })).json().promo;
+    expect(await promo()).toBeNull();
+    const exp = Math.floor(Date.now() / 1000) + 86400;
+    const code = { code: "FISH2027", expires_at: exp, coupon: { valid: true, percent_off: 50, duration: "repeating", duration_in_months: 1 } };
+    resetPromoCache(); promoList.mockResolvedValue({ data: [code] });
+    expect(await promo()).toEqual({ code: "FISH2027", percentOff: 50, expiresAt: new Date(exp * 1000).toISOString() });
+    resetPromoCache(); promoList.mockResolvedValue({ data: [{ ...code, expires_at: exp - 2 * 86400 }] });
+    expect(await promo()).toBeNull();
+    resetPromoCache(); promoList.mockRejectedValue(new Error("stripe down"));
+    expect(await promo()).toBeNull(); // checkout still works
   });
   it("signup no longer grants a no-card trial", async () => {
     await signup("notrial@b.com");

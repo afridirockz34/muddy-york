@@ -11,7 +11,7 @@ import { deriveHabitat } from "./lib/habitat-proxy.js";
 import { fetchWithFallback } from "./lib/http.js";
 import { applySourcePenalty, sourceBadge } from "./lib/scoring-extra.js";
 import { gmapsDirections, directionsUrl, gmapsPin, gImages } from "./lib/deeplinks.js";
-import { entitlementLabel, isPremiumMe, planPrice, planMonthly, annualSavingPct, TRIAL_DAYS } from "./lib/entitlement-ui.js";
+import { PRICES, entitlementLabel, isPremiumMe, planPrice, planMonthly, annualSavingPct, TRIAL_DAYS } from "./lib/entitlement-ui.js";
 import { Crest, Icon, iconPath } from "./lib/brand.jsx";
 import { RADIUS_PRESETS, radiusLabel } from "./lib/radius.js";
 import { newNote, hasPin, gmapsPinUrl } from "./lib/notes-model.js";
@@ -3763,6 +3763,7 @@ function CheckoutModal({plan:initialPlan,onClose}){
   useScrollLock();
   const [plan,setPlan]=useState(initialPlan||"annual");
   const [err,setErr]=useState(""),[loading,setLoading]=useState(false);
+  const [promo,setPromo]=useState(null);   // the current deal, when its code is live in Stripe
   const mountRef=useRef(null), ecRef=useRef(null), planRef=useRef(plan);
   planRef.current=plan;
   const trialDate=useMemo(()=>new Date(Date.now()+TRIAL_DAYS*86400000).toLocaleDateString(undefined,{month:"long",day:"numeric"}),[]);
@@ -3772,7 +3773,8 @@ function CheckoutModal({plan:initialPlan,onClose}){
     if(mountRef.current) mountRef.current.innerHTML="";
     try{
       const Stripe=await loadStripeJs();
-      const {publishableKey}=await proxyJSON("/billing/config");
+      const {publishableKey,promo:deal}=await proxyJSON("/billing/config");
+      setPromo(deal||null);
       if(!publishableKey) throw new Error("no key");
       const stripe=Stripe(publishableKey);
       const ec=await stripe.initEmbeddedCheckout({ fetchClientSecret: async()=>{
@@ -3810,6 +3812,13 @@ function CheckoutModal({plan:initialPlan,onClose}){
       <div style={{fontFamily:sans,fontSize:13,color:C.text,lineHeight:1.5,marginBottom:14,padding:"10px 12px",background:"#fff",border:`1px solid ${C.lineSoft}`,borderRadius:9}}>
         <b>$0 today.</b> Your trial ends {trialDate}. Cancel before then and you pay nothing.
       </div>
+      {promo&&<div style={{fontFamily:sans,fontSize:13,color:C.headText,lineHeight:1.5,marginBottom:14,padding:"12px 13px",background:C.pine,border:`1px solid ${C.brass}`,borderRadius:9}}>
+        <div style={{fontFamily:serif,fontSize:16,fontWeight:700,marginBottom:3}}>{promo.percentOff}% off your first year</div>
+        {plan==="annual"
+          ? <>Tap <b>Add promotion code</b> below and enter <b style={{color:C.brass,letterSpacing:0.6}}>{promo.code}</b>. Your first year is about ${Math.round(PRICES.annual*(1-promo.percentOff/100))}, then it renews at {planPrice("annual")}.</>
+          : <>This deal is for the yearly plan. <button onClick={()=>changePlan("annual")} style={{background:"none",border:"none",padding:0,cursor:"pointer",color:C.brass,fontFamily:sans,fontSize:13,fontWeight:700,textDecoration:"underline"}}>Switch to yearly</button></>}
+        {promo.expiresAt&&<> Ends {new Date(promo.expiresAt).toLocaleDateString("en-CA",{month:"long",day:"numeric",timeZone:"America/Toronto"})}.</>}
+      </div>}
       {err&&<div style={{fontSize:12.5,color:C.brick,lineHeight:1.45,marginBottom:12}}>{err}<button onClick={mount} style={{...btn,borderColor:C.brick,color:C.brick,marginLeft:8}}>Retry</button></div>}
       {loading&&!err&&<div style={{fontFamily:sans,fontSize:13,color:C.textDim,padding:"24px 0",textAlign:"center"}}>Loading secure checkout…</div>}
       <div ref={mountRef}/>
