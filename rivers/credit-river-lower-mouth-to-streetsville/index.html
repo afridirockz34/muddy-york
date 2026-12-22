@@ -98,6 +98,11 @@ footer a:hover{color:#fff;}
 .foot-col a{display:block;padding:6px 0;}
 .foot-legal{border-top:1px solid rgba(239,233,219,.12);margin-top:28px;padding-top:16px;font-size:13px;display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:space-between;}
 @media(max-width:820px){.foot-grid{grid-template-columns:1fr 1fr;gap:22px 18px;}.foot-brand{grid-column:1/-1;}.foot-col a{padding:9px 0;}}
+.deal-bar{display:flex;align-items:center;justify-content:center;gap:14px;padding:9px 14px;background:var(--brick);color:#fff;font:15px/1.35 system-ui,-apple-system,Arial,sans-serif;}/* no web font: its late swap re-wrapped the bar and shifted the page */
+.deal-bar[hidden]{display:none;}.deal-bar p{margin:0;}.deal-bar .deal-code{letter-spacing:.06em;color:#FFE7A3;}
+.deal-bar a{flex-shrink:0;background:#fff;color:var(--brick);font-weight:700;text-decoration:none;padding:7px 13px;border-radius:8px;}
+.deal-bar button{flex-shrink:0;background:none;border:0;color:#fff;font-size:22px;line-height:1;padding:6px;cursor:pointer;}
+@media(max-width:600px){.deal-bar{gap:9px;padding:8px 10px;font-size:13.5px;}}
 .now-block{margin:12px 0 10px;padding:12px 15px;border-left:4px solid var(--gold);background:var(--panel);border-radius:0 10px 10px 0;}
 .now-block .now-line{margin:0 0 4px;font-size:16px;}.now-block .now-score{font-family:"Playfair Display",Georgia,serif;font-weight:800;color:var(--pine);font-size:19px;}
 .now-block .now-foot{margin:6px 0 0;font-size:13px;color:var(--dim);}
@@ -169,6 +174,15 @@ body.has-sticky{padding-bottom:70px;}}
 </head>
 <body class="has-sticky">
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-NMKQRJDM" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<div class="deal-bar" id="deal-bar" role="region" aria-label="Limited-time offer" data-nosnippet hidden>
+  <p><b>Limited time: 50% off your first year.</b> Yearly plan, code <b class="deal-code">FISH2027</b>. Ends December 31.</p>
+  <a href="/?join&subscribe&find=Credit%20River" data-track="deal_bar" data-track-ref="FISH2027">Get the deal</a>
+  <button type="button" aria-label="Close the offer">×</button></div>
+<script>(function(){var b=document.getElementById("deal-bar"),k="mkDeal-FISH2027",get=function(x){try{return localStorage.getItem(x)}catch(e){return null}};
+if(Date.now()>=Date.parse("2027-01-01T04:59:00Z")||get(k)==="x")return;
+b.querySelector("button").onclick=function(){b.hidden=true;try{localStorage.setItem(k,"x")}catch(e){}};
+if(get("mkMember")!=="1"){b.hidden=false;return;}
+fetch("/bk/auth/me",{credentials:"include"}).then(function(r){return r.ok?r.json():null}).then(function(m){if(m&&m.entitlement!=="active"&&m.entitlement!=="trialing")b.hidden=false;}).catch(function(){});})();</script>
 <header class="nav"><div class="wrap">
   <a class="brand" href="/fishing/"><img src="/crest-96.png" width="38" height="38" alt="Muddy York Fishing crest"/><b>Muddy York <span style="color:var(--gold)">Fishing</span></b></a>
   <nav class="links" aria-label="Main">
@@ -189,7 +203,7 @@ body.has-sticky{padding-bottom:70px;}}
 <div class="wrap"><div class="crumbs"><a href="/fishing/">Home</a> › <a href="/rivers/">Rivers</a> › <a href="/rivers/credit-river/">Credit River</a> › Lower</div></div>
 <section class="section" style="padding-top:14px;"><div class="wrap"><article class="prose">
   <h1>Credit River fishing in Mississauga and Port Credit</h1>
-  <div class="now-block" data-now="credit-lower" data-find="Credit River"><!--live--><p class="now-line"><b>On December 14:</b> <span class="now-score">71/100</span>, good. Water about 7°C, flow high and stained, 26 mm of rain in 48 hours.</p><p class="now-foot">Updated December 14, 2:29 p.m. Water and flow are estimated from live weather. <a href="/?join&find=Credit%20River">Scores for every river near you in the app →</a></p><!--/live--></div>
+  <div class="now-block" data-now="credit-lower" data-find="Credit River"><!--live--><p class="now-line"><b>On December 22:</b> <span class="now-score">65/100</span>, good. Water about 5°C, flow low and clear, 1 mm of rain in 48 hours.</p><p class="now-foot">Updated December 22, 2:53 p.m. Water and flow are estimated from live weather. <a href="/?join&find=Credit%20River">Scores for every river near you in the app →</a></p><!--/live--></div>
 <script>(function(){var el=document.currentScript.previousElementSibling,ids=el.getAttribute("data-now"),find=el.getAttribute("data-find");
 var esc=function(x){return String(x).replace(/[<>&"]/g,function(c){return{"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;"}[c];});};
 var flowTxt={"Low / clear":"low and clear","Normal":"normal","High / stained":"high and stained","Blown out":"blown out"};
@@ -207,7 +221,7 @@ fetch("/bk/api/reach-status?ids="+encodeURIComponent(ids)).then(function(r){retu
 }).catch(function(){ /* keep the reading written into the page */ });})();</script>
   <div class="meta">Lower: mouth to Streetsville · Lake Ontario tributary · <a href="/regulations/zone-16/">FMZ 16</a></div>
   <div class="live-status" data-reach="credit-lower" data-sp="STL,CHN,BNTr,ATS">
-  <!--live--><span class="st check">Varies by stretch as of December 14</span> <span class="ls-note">Lake Ontario to Hwy 403: In season · Hwy 403 to Britannia Rd (Streetsville): Closed now</span><!--/live--></div>
+  <!--live--><span class="st check">Season status is in the app</span> <span class="ls-note">Official Ontario regulations, checked twice a day</span><!--/live--></div>
   <p class="run-link">Coming for the salmon run? <a href="/salmon-run/credit-river-mississauga/">Credit River Salmon Run: Erindale Park &amp; Port Credit</a>, with this week's run status.</p>
   <p><b>Chinook and steelhead in Mississauga. Open all year below Highway 403; Highway 403 to Britannia Rd closes August 15.</b></p>
   <p>Heavy chinook run late Aug, Sep, strong spring steelhead, and an active Atlantic-salmon restoration. Lower reach warms and thins out in mid-summer.</p>
@@ -216,8 +230,8 @@ fetch("/bk/api/reach-status?ids="+encodeURIComponent(ids)).then(function(r){retu
 
   <h2>Credit River water level and flow today</h2>
   <div class="gauge" data-station="02HB029">
-  <div class="g-row"><div><b class="g-val" data-k="flow"><!--live-->n/a<!--/live--></b><span>Flow (m³/s)</span></div><div><b class="g-val" data-k="trend"><!--live-->n/a<!--/live--></b><span>Last 24 hours</span></div><div><b class="g-val" data-k="level"><!--live-->4.72<!--/live--></b><span>Water level (m)</span></div></div>
-  <p class="g-note"><!--live-->Gauge: CREDIT RIVER AT STREETSVILLE, read December 14, 1:20 p.m. Real-time provisional data from the <a href="https://wateroffice.ec.gc.ca/report/real_time_e.html?stn=02HB029" rel="noopener">Water Survey of Canada</a>.<!--/live--></p></div>
+  <div class="g-row"><div><b class="g-val" data-k="flow"><!--live-->n/a<!--/live--></b><span>Flow (m³/s)</span></div><div><b class="g-val" data-k="trend"><!--live-->n/a<!--/live--></b><span>Last 24 hours</span></div><div><b class="g-val" data-k="level"><!--live-->n/a<!--/live--></b><span>Water level (m)</span></div></div>
+  <p class="g-note"><!--live-->See the latest reading on the <a href="https://wateroffice.ec.gc.ca/report/real_time_e.html?stn=02HB029" rel="noopener">Water Survey of Canada</a>.<!--/live--></p></div>
   <div class="river-cta" data-river-cta>
   <h3>Get alerts when the Credit River turns prime</h3>
   <p>Subscribe and we'll tell you when the Credit River's conditions turn prime, and which other rivers near you are fishing well, with today's fly and where to park.</p>

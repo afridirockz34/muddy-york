@@ -13,7 +13,7 @@ const ACTIONS = {
   trip_report: "Reported a trip", run_checkin: "Run tracker check-in", ice_scout: "Scouted ice lakes", push_on: "Turned on alerts",
   install: "Installed the app", checkout_open: "Opened checkout", checkout_plan: "Picked a plan", gift_redeem: "Redeemed a gift",
   form_submit: "Sent a form on the website", tour_done: "Finished the app tour", mode: "Switched mode", js_error: "Hit an app error",
-  river_cta: "Tapped Subscribe on a river page", search_open: "Opened river search", search: "Searched for a river",
+  river_cta: "Tapped Subscribe on a river page", deal_bar: "Tapped the limited-time offer bar", search_open: "Opened river search", search: "Searched for a river",
   search_pick: "Opened a river from search", search_from_page: "Landed on search from a river page",
 };
 

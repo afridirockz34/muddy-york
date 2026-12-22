@@ -98,6 +98,11 @@ footer a:hover{color:#fff;}
 .foot-col a{display:block;padding:6px 0;}
 .foot-legal{border-top:1px solid rgba(239,233,219,.12);margin-top:28px;padding-top:16px;font-size:13px;display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:space-between;}
 @media(max-width:820px){.foot-grid{grid-template-columns:1fr 1fr;gap:22px 18px;}.foot-brand{grid-column:1/-1;}.foot-col a{padding:9px 0;}}
+.deal-bar{display:flex;align-items:center;justify-content:center;gap:14px;padding:9px 14px;background:var(--brick);color:#fff;font:15px/1.35 system-ui,-apple-system,Arial,sans-serif;}/* no web font: its late swap re-wrapped the bar and shifted the page */
+.deal-bar[hidden]{display:none;}.deal-bar p{margin:0;}.deal-bar .deal-code{letter-spacing:.06em;color:#FFE7A3;}
+.deal-bar a{flex-shrink:0;background:#fff;color:var(--brick);font-weight:700;text-decoration:none;padding:7px 13px;border-radius:8px;}
+.deal-bar button{flex-shrink:0;background:none;border:0;color:#fff;font-size:22px;line-height:1;padding:6px;cursor:pointer;}
+@media(max-width:600px){.deal-bar{gap:9px;padding:8px 10px;font-size:13.5px;}}
 .now-block{margin:12px 0 10px;padding:12px 15px;border-left:4px solid var(--gold);background:var(--panel);border-radius:0 10px 10px 0;}
 .now-block .now-line{margin:0 0 4px;font-size:16px;}.now-block .now-score{font-family:"Playfair Display",Georgia,serif;font-weight:800;color:var(--pine);font-size:19px;}
 .now-block .now-foot{margin:6px 0 0;font-size:13px;color:var(--dim);}
@@ -169,6 +174,15 @@ body.has-sticky{padding-bottom:70px;}}
 </head>
 <body class="has-sticky">
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-NMKQRJDM" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<div class="deal-bar" id="deal-bar" role="region" aria-label="Limited-time offer" data-nosnippet hidden>
+  <p><b>Limited time: 50% off your first year.</b> Yearly plan, code <b class="deal-code">FISH2027</b>. Ends December 31.</p>
+  <a href="/?join&subscribe&find=Ganaraska%20River" data-track="deal_bar" data-track-ref="FISH2027">Get the deal</a>
+  <button type="button" aria-label="Close the offer">×</button></div>
+<script>(function(){var b=document.getElementById("deal-bar"),k="mkDeal-FISH2027",get=function(x){try{return localStorage.getItem(x)}catch(e){return null}};
+if(Date.now()>=Date.parse("2027-01-01T04:59:00Z")||get(k)==="x")return;
+b.querySelector("button").onclick=function(){b.hidden=true;try{localStorage.setItem(k,"x")}catch(e){}};
+if(get("mkMember")!=="1"){b.hidden=false;return;}
+fetch("/bk/auth/me",{credentials:"include"}).then(function(r){return r.ok?r.json():null}).then(function(m){if(m&&m.entitlement!=="active"&&m.entitlement!=="trialing")b.hidden=false;}).catch(function(){});})();</script>
 <header class="nav"><div class="wrap">
   <a class="brand" href="/fishing/"><img src="/crest-96.png" width="38" height="38" alt="Muddy York Fishing crest"/><b>Muddy York <span style="color:var(--gold)">Fishing</span></b></a>
   <nav class="links" aria-label="Main">
@@ -191,7 +205,7 @@ body.has-sticky{padding-bottom:70px;}}
   <h1>Ganaraska River steelhead fishing</h1>
   <div class="meta">Lake Ontario tributary · <a href="/regulations/zone-17/">FMZ 17</a></div>
   <div class="live-status" data-reach="ganaraska" data-sp="STL">
-  <!--live--><span class="st check">Varies by stretch as of December 14</span> <span class="ls-note">Hwy 401 to Jocelyn St bridge: Closed now · Jocelyn St bridge to the CNR tracks: In season · CNR tracks to Lake Ontario: In season</span><!--/live--></div>
+  <!--live--><span class="st check">Season status is in the app</span> <span class="ls-note">Lower: Port Hope below the fishway</span><!--/live--></div>
   <p><b>The Ganaraska River gets Lake Ontario steelhead in fall and again in spring.</b> Port Hope's famous salmon run. Official seasons differ by stretch: one is closed all year, one closes September 1 to October 14.</p>
   <p>Below: when the fish are in, exactly which stretches are open in fall, winter and spring, and how to fish them.</p>
   <div class="cta-row"><a class="btn primary" href="/?join&find=Ganaraska%20River">See today's Ganaraska River conditions</a><span>7 days free</span></div>
