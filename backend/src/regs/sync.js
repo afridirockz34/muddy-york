@@ -69,13 +69,18 @@ export function unmatchedMappings(zones) {
 // Which year's summary ontario.ca is showing, read from the summary's main
 // page ("2026 updates for anglers", the "mnr-2026-fishing-regulations-summary"
 // PDF). Null when the page can't be read or says neither.
-// The date the summary takes effect, as ontario.ca states it ("Effective
-// January 1, 2027"), as YYYY-MM-DD. Null when the page doesn't say.
+// The date the given year's summary takes effect, as ontario.ca states it
+// ("Effective January 1, 2027"), as YYYY-MM-DD. Only visible text counts, and
+// only a date in the summary's own year: the page's metadata still carries
+// "Effective January 1, 2023" from an old edition. Null when it doesn't say.
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-export function summaryEffective(html) {
-  const m = String(html || "").match(/Effective\s+([A-Z][a-z]+)\s+(\d{1,2}),\s+(20\d\d)/);
-  const mo = m ? MONTHS.indexOf(m[1].toLowerCase()) : -1;
-  return mo < 0 ? null : `${m[3]}-${String(mo + 1).padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+export function summaryEffective(html, year) {
+  const text = String(html || "").replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ");
+  for (const m of text.matchAll(/Effective\s+([A-Z][a-z]+)\s+(\d{1,2}),\s+(20\d\d)/g)) {
+    const mo = MONTHS.indexOf(m[1].toLowerCase());
+    if (mo >= 0 && Number(m[3]) === year) return `${m[3]}-${String(mo + 1).padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+  }
+  return null;
 }
 export function summaryYear(html) {
   const t = String(html || "");
@@ -94,7 +99,7 @@ async function checkYear(fetchImpl, now, report) {
     const year = summaryYear(html);
     if (!year) throw new Error("no summary year on the page");
     const prev = await regsYear();
-    const value = { year, effective: summaryEffective(html), checkedAt: now.toISOString(), since: prev && prev.year === year ? prev.since : now.toISOString() };
+    const value = { year, effective: summaryEffective(html, year), checkedAt: now.toISOString(), since: prev && prev.year === year ? prev.since : now.toISOString() };
     await prisma.setting.upsert({ where: { key: "regsYear" }, create: { key: "regsYear", value }, update: { value } });
     if (prev && prev.year !== year) report.yearChanged = { from: prev.year, to: year };
   } catch (e) { report.yearError = String(e && e.message || e).slice(0, 200); }

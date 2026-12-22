@@ -7,8 +7,11 @@ describe("regulations year in force", () => {
     expect(summaryYear('<h2>2026 updates for anglers</h2>')).toBe(2026);
     expect(summaryYear('<a href="/files/mnr-2027-fishing-regulations-summary-en.pdf">')).toBe(2027);
     expect(summaryYear("<p>Fishing regulations</p>")).toBe(null);
-    expect(summaryEffective("limits for each fishing zone. Effective January 1, 2027. <a")).toBe("2027-01-01");
-    expect(summaryEffective("<p>no date</p>")).toBe(null);
+    // ontario.ca's metadata still says 2023; the visible text says 2027.
+    const page = '<meta name="description" content="Effective January 1, 2023."><script>"Effective January 1, 2023"</script><p>each fishing zone. <b>Effective</b> January 1, 2027.</p>';
+    expect(summaryEffective(page, 2027)).toBe("2027-01-01");
+    expect(summaryEffective("<p>Effective January 1, 2023.</p>", 2027)).toBe(null);
+    expect(summaryEffective("<p>no date</p>", 2027)).toBe(null);
   });
 });
 
